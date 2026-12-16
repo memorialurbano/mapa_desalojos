@@ -10,7 +10,7 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
     <!-- Cargar archivos de datos -->
-    <script type="text/javascript" src="colonias_count_copiaV2.js"></script>
+    <script type="text/javascript" src="colonias_count_copiaV3.js"></script>
     <script type="text/javascript" src="datos_finales_copiav4.js"></script>
     <script type="text/javascript" src="alcaldias2_copia.js"></script>
     
@@ -254,6 +254,93 @@
         }
 
         /* =========================================================
+            4b. BOTONES "?" DE AYUDA Y GLOBO DE DEFINICIÓN
+            ========================================================= */
+        .help-btn {
+            flex: 0 0 auto;
+            width: 17px;
+            height: 17px;
+            padding: 0;
+            border: 1.5px solid #2780F5;
+            border-radius: 50%;
+            background: #fff;
+            color: #2780F5;
+            font: bold 11px/14px "Segoe UI", Roboto, Arial, sans-serif;
+            text-align: center;
+            cursor: pointer;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+
+        .help-btn:hover,
+        .help-btn:focus-visible,
+        .help-btn[aria-expanded="true"] {
+            background: #2780F5;
+            color: #fff;
+            outline: none;
+        }
+
+        .help-popover {
+            display: none;
+            position: fixed;
+            z-index: 2000;
+            width: 300px;
+            max-width: calc(100vw - 20px);
+            max-height: 80vh;
+            overflow-y: auto;
+            box-sizing: border-box;
+            padding: 14px 16px 14px;
+            background: #fff;
+            border-radius: 10px;
+            border-top: 4px solid #2780F5;
+            box-shadow: 0 6px 24px rgba(0,0,0,0.35);
+            font-size: 13px;
+            line-height: 1.45em;
+            color: #333;
+        }
+
+        .help-popover-close {
+            position: absolute;
+            top: 6px;
+            right: 8px;
+            border: none;
+            background: transparent;
+            font-size: 20px;
+            line-height: 20px;
+            color: #777;
+            cursor: pointer;
+        }
+
+        .help-popover-close:hover { color: #000; }
+
+        .help-popover-kicker {
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #2780F5;
+            padding-right: 22px;
+        }
+
+        .help-popover-title {
+            font-size: 15px;
+            font-weight: 700;
+            margin: 2px 0 8px 0;
+            padding-right: 22px;
+        }
+
+        .help-popover-text {
+            white-space: pre-line;
+        }
+
+        .help-popover-img {
+            display: none;
+            max-width: 100%;
+            height: auto;
+            margin-top: 10px;
+            border-radius: 4px;
+        }
+
+        /* =========================================================
             5. MEDIA QUERIES PARA DISPOSITIVOS MÓVILES (< 768px)
             ========================================================= */
         @media screen and (max-width: 768px) {
@@ -310,6 +397,16 @@
                 width: 42%;
                 padding: 8px 10px;
                 font-size: 10px;
+            }
+
+            /* En celular, la definición se abre como panel en la parte baja de la pantalla */
+            .help-popover {
+                left: 10px !important;
+                right: 10px;
+                bottom: 10px;
+                top: auto !important;
+                width: auto;
+                max-height: 50vh;
             }
         }
     </style>
@@ -494,7 +591,15 @@
         // =========================================================
         // CAPAS ADICIONALES
         // =========================================================
+        // Orden de las capas de polígonos: el conteo por colonias queda siempre encima de las alcaldías
+        // y debajo de los puntos de desalojo (que van en el panel de marcadores de Leaflet, más arriba).
+        map.createPane('paneAlcaldias');
+        map.getPane('paneAlcaldias').style.zIndex = 400;
+        map.createPane('paneColonias');
+        map.getPane('paneColonias').style.zIndex = 410;
+
         var capaAlcaldias = L.geoJSON(alcaldias, {
+            pane: 'paneAlcaldias',
             style: function(f) {
                 return { fillColor: '#3388ff', weight: 2, opacity: 1, color: '#2b547e', fillOpacity: 0.1 };
             },
@@ -516,6 +621,7 @@
         });
 
         var capaColonias = L.geoJSON(colonias, {
+            pane: 'paneColonias',
             style: function(f) {
                 var d = f.properties.desal_ago_2026;
                 var c = d > 15 ? '#800026' : d > 10 ? '#BD0026' : d > 5 ? '#E31A1C' : d > 3 ? '#FC4E2A' : d > 1 ? '#FD8D3C' : d > 0 ? '#FEB24C' : '#31a354';
@@ -536,6 +642,210 @@
                 legendElem.style.display = 'none';
             }
         });
+
+        // =========================================================
+        // AYUDA: BOTONES "?" CON LA DEFINICIÓN DE CADA CATEGORÍA / SUBCATEGORÍA
+        // =========================================================
+        // Para agregar o cambiar una definición solo se edita este diccionario.
+        //   'cat:Nombre'            -> definición de una categoría
+        //   'sub:Nombre'            -> definición de una subcategoría
+        //   'sub:Categoría|Nombre'  -> definición de una subcategoría que cambia según su categoría
+        //                              (tiene prioridad sobre 'sub:Nombre')
+        // Las claves no distinguen mayúsculas ni tildes. Si una categoría o subcategoría no tiene
+        // entrada aquí, simplemente no muestra el botón "?".
+        // 'imagen' es opcional: ruta dentro del repositorio, enlace directo de Imgur o enlace de Drive.
+        // Si se llena, la imagen aparece debajo del texto (o sola, si 'texto' se deja vacío).
+        // Fuente de los textos: Cuadernillo 1 del PMU (redactados en tercera persona).
+        // Los marcados PENDIENTE DE VALIDAR no vienen del cuadernillo y deben revisarse.
+        var DEFINICIONES = {
+            'cat:Directo': {
+                texto: 'Desalojos que se ven: llegan con notificaciones, personas actuarias y, muchas veces, con documentos apócrifos, cargadores y policías. Dejan expediente, fecha y número de juicio, así que al menos queda constancia de que ocurrieron. Aunque se hagan por vías legales, no siempre se respetan los procedimientos ni se ofrecen alternativas de vivienda a las personas que no tienen a dónde ir por su situación económica.',
+                imagen: ''
+            },
+            'cat:Silencioso': {
+                texto: 'Desalojos sin juicio, sin orden y sin expediente, pero con presión, hostigamiento y a veces con violencia. No dejan rastro en ninguna oficina: para las cifras oficiales «no pasó nada», solo es alguien que se mudó. Por eso son tan fáciles de negar.',
+                imagen: ''
+            },
+            // PENDIENTE DE VALIDAR (no viene del cuadernillo)
+            'cat:No especificado': {
+                texto: 'Casos registrados en los que la información disponible todavía no permite saber si se trató de un desalojo directo o silencioso.',
+                imagen: ''
+            },
+
+            // --- Subcategorías de desalojos directos ---
+            'sub:Desalojo judicial': {
+                texto: 'Una persona es demandada —por deber rentas, porque «se acabó el contrato» y no se fue por no saber a dónde ir, o porque no pudo seguir pagando el crédito de su vivienda al banco— y un juez ordena sacarla. La persona propietaria pide al juez el desalojo diciendo que no se pagó la renta.',
+                imagen: ''
+            },
+            'sub:Desalojo administrativo': {
+                texto: 'El gobierno saca a las personas porque viene una obra o porque quiere recuperar un inmueble público que estaban habitando.',
+                imagen: ''
+            },
+            'sub:Desalojo por supuesto despojo': {
+                texto: 'Se acusa a las personas de invadir la casa o negocio que habitaban desde hace años. Esto puede suceder mediante papeles que no son legales, que salieron de la nada y que afirman que alguien desconocido es el dueño.',
+                imagen: ''
+            },
+
+            // --- Subcategorías de desalojos silenciosos ---
+            'sub:Aumento excesivo de renta': {
+                texto: 'La renta sube al doble o más, cuando el Código Civil establece que no se puede aumentar más allá de la inflación anual. Se dice que se va a remodelar el lugar o ni siquiera se avisa nada para desalojar.',
+                imagen: ''
+            },
+            'sub:No renovación de contrato': {
+                texto: 'No se renueva el contrato, cuando el Código Civil establece el derecho a ser preferido frente a otras personas después de haber rentado un mismo espacio por más de tres años y haber pagado regularmente. Se dice que no se puede renovar porque se va a remodelar el lugar o ni siquiera se dice nada.',
+                imagen: ''
+            },
+            'sub:Conversión a renta turística': {
+                texto: 'Se desaloja a las personas para volver la vivienda una renta de corta estancia o vivienda turística.',
+                imagen: ''
+            },
+            'sub:Hostigamiento inmobiliario': {
+                texto: 'Se deja de arreglar el edificio, se descompone la bomba y nunca se repara, se cortan los servicios. Hay presiones, amenazas y «visitas» hasta que las personas ya no aguantan.',
+                imagen: ''
+            },
+            'sub:Hostigamiento criminal': {
+                texto: 'Quienes presionan para que se salga de la vivienda son grupos particulares, con una violencia igual o peor a la de un operativo policial.',
+                imagen: ''
+            },
+            'sub:Encarecimiento de la zona': {
+                texto: 'El barrio se vuelve impagable —rentas, comida, todo— hasta que ya no alcanza para quedarse.',
+                imagen: ''
+            },
+            'sub:Desplazamiento simbólico': {
+                texto: 'El barrio cambia tanto —los comercios, los precios, las personas— que deja de haber lugar para quienes lo habitaban. Se deja de sentir ese lugar como propio.',
+                imagen: ''
+            },
+
+            // --- Subcategorías que no vienen del cuadernillo ---
+            // PENDIENTE DE VALIDAR
+            'sub:En riesgo': {
+                texto: 'Caso en el que las personas enfrentan presiones o amenazas que podrían terminar en desalojo, sin que este se haya concretado al momento del registro.',
+                imagen: ''
+            },
+            // PENDIENTE DE VALIDAR (aplica a "No especificado" dentro de Directo y de Silencioso)
+            'sub:No especificado': {
+                texto: 'Caso identificado dentro de esta categoría, pero con información insuficiente para precisar a cuál de sus tipos corresponde.',
+                imagen: ''
+            },
+            // PENDIENTE DE VALIDAR (la categoría y la subcategoría se llaman igual)
+            'sub:No especificado|No especificado': {
+                texto: 'Casos registrados en los que la información disponible todavía no permite saber si se trató de un desalojo directo o silencioso.',
+                imagen: ''
+            }
+        };
+
+        // Índice con claves normalizadas (sin tildes ni mayúsculas) para que la búsqueda no falle por escritura
+        var DEFINICIONES_IDX = {};
+        Object.keys(DEFINICIONES).forEach(function(k) {
+            DEFINICIONES_IDX[cleanText(k)] = DEFINICIONES[k];
+        });
+
+        function getDefinicion(cat, subcat) {
+            if (subcat) {
+                return DEFINICIONES_IDX[cleanText('sub:' + cat + '|' + subcat)]
+                    || DEFINICIONES_IDX[cleanText('sub:' + subcat)]
+                    || null;
+            }
+            return DEFINICIONES_IDX[cleanText('cat:' + cat)] || null;
+        }
+
+        // Globo flotante único, reutilizado por todos los botones "?"
+        var popoverAyuda = document.createElement('div');
+        popoverAyuda.className = 'help-popover';
+        popoverAyuda.setAttribute('role', 'dialog');
+        popoverAyuda.innerHTML =
+            '<button type="button" class="help-popover-close" aria-label="Cerrar">&times;</button>' +
+            '<div class="help-popover-kicker"></div>' +
+            '<div class="help-popover-title"></div>' +
+            '<div class="help-popover-text"></div>' +
+            '<img class="help-popover-img" alt="" />';
+        document.body.appendChild(popoverAyuda);
+
+        var botonAyudaActivo = null;
+        var ayudaImg = popoverAyuda.querySelector('.help-popover-img');
+
+        function posicionarAyuda(btn) {
+            // En celular el CSS lo ancla abajo de la pantalla
+            if (window.innerWidth <= 768) {
+                popoverAyuda.style.left = '';
+                popoverAyuda.style.top = '';
+                return;
+            }
+            var r = btn.getBoundingClientRect();
+            var w = popoverAyuda.offsetWidth;
+            var h = popoverAyuda.offsetHeight;
+            // Se coloca a la izquierda de toda la leyenda (no del botón), para no tapar los demás "?"
+            var leyenda = document.getElementById('custom-legend').getBoundingClientRect();
+            var left = Math.max(10, leyenda.left - w - 12);
+            var top = Math.max(10, Math.min(r.top - 10, window.innerHeight - h - 10));
+            popoverAyuda.style.left = left + 'px';
+            popoverAyuda.style.top = top + 'px';
+        }
+
+        function cerrarAyuda() {
+            popoverAyuda.style.display = 'none';
+            if (botonAyudaActivo) botonAyudaActivo.setAttribute('aria-expanded', 'false');
+            botonAyudaActivo = null;
+        }
+
+        function mostrarAyuda(btn, tipo, nombre, def) {
+            if (botonAyudaActivo) botonAyudaActivo.setAttribute('aria-expanded', 'false');
+            botonAyudaActivo = btn;
+            btn.setAttribute('aria-expanded', 'true');
+
+            popoverAyuda.querySelector('.help-popover-kicker').textContent = tipo;
+            popoverAyuda.querySelector('.help-popover-title').textContent = nombre;
+            popoverAyuda.querySelector('.help-popover-text').textContent = def.texto || '';
+
+            if (def.imagen) {
+                ayudaImg.alt = 'Definición: ' + nombre;
+                ayudaImg.style.display = 'block';
+                ayudaImg.src = formatearUrlDrive(def.imagen);
+            } else {
+                ayudaImg.style.display = 'none';
+                ayudaImg.removeAttribute('src');
+            }
+
+            popoverAyuda.style.display = 'block';
+            posicionarAyuda(btn);
+        }
+
+        // Si la imagen carga después de abrir el globo, se recoloca para que no se salga de la pantalla
+        ayudaImg.addEventListener('load', function() {
+            if (botonAyudaActivo) posicionarAyuda(botonAyudaActivo);
+        });
+
+        // Devuelve el botón "?" o null si esa categoría/subcategoría no tiene definición
+        function crearBotonAyuda(nombre, tipo, cat, subcat) {
+            var def = getDefinicion(cat, subcat);
+            if (!def) return null;
+
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'help-btn';
+            btn.textContent = '?';
+            btn.title = 'Qué significa: ' + nombre;
+            btn.setAttribute('aria-label', 'Definición de ' + nombre);
+            btn.setAttribute('aria-expanded', 'false');
+
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();   // evita plegar la categoría o marcar la casilla
+                if (botonAyudaActivo === btn) cerrarAyuda();
+                else mostrarAyuda(btn, tipo, nombre, def);
+            });
+            return btn;
+        }
+
+        popoverAyuda.querySelector('.help-popover-close').addEventListener('click', cerrarAyuda);
+        document.addEventListener('click', function(e) {
+            if (botonAyudaActivo && !popoverAyuda.contains(e.target)) cerrarAyuda();
+        });
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') cerrarAyuda();
+        });
+        window.addEventListener('resize', cerrarAyuda);
+        document.getElementById('custom-legend').addEventListener('scroll', cerrarAyuda);
 
         // =========================================================
         // LEYENDA JERÁRQUICA DE DESALOJOS
@@ -583,6 +893,9 @@
             var titleDiv = catItem.querySelector('.category-title');
             var parentChk = catItem.querySelector('#chk-' + catId);
 
+            var btnAyudaCat = crearBotonAyuda(cat, 'Categoría', cat, null);
+            if (btnAyudaCat) titleDiv.appendChild(btnAyudaCat);
+
             titleDiv.addEventListener('click', function() {
                 var isCollapsed = subListContainer.classList.toggle('collapsed');
                 arrow.style.transform = isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
@@ -615,6 +928,9 @@
                         '<input type="checkbox" class="sub-chk-' + catId + '" id="' + subId + '" /> ' +
                         '<span class="shape-preview">' + shapePreview + '</span> ' + subcat +
                     '</label>';
+
+                var btnAyudaSub = crearBotonAyuda(subcat, 'Subcategoría · ' + cat, cat, subcat);
+                if (btnAyudaSub) subItem.appendChild(btnAyudaSub);
 
                 subListContainer.appendChild(subItem);
 
